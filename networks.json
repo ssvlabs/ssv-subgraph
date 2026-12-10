@@ -13,8 +13,8 @@
   },
   "hoodi-stage": {
     "SSVNetwork": {
-      "address": "0xc07B3E9671f884FDa67E1e7D43d952E0e1369fd8",
-      "startBlock": 900
+      "address": "0xA1563c18f5d95E82c5BA0512416722EA8243Ae27",
+      "startBlock": 4185889
     }
   },
   "hoodi-prod": {
