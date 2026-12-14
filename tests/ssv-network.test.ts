@@ -193,7 +193,7 @@ function liquidateCluster(logIndex: i32, txHash: string): void {
   handleClusterLiquidated(event)
 }
 
-function migrateCluster(effectiveBalance: BigInt, logIndex: i32, txHash: string): void {
+function migrateCluster(effectiveBalance: BigInt, logIndex: i32, txHash: string, validatorCount: i32 = 2): void {
   let event = createClusterMigratedToETHEvent(
     VALIDATOR_OWNER,
     [OPERATOR_ONE_ID, OPERATOR_TWO_ID],
@@ -201,7 +201,7 @@ function migrateCluster(effectiveBalance: BigInt, logIndex: i32, txHash: string)
     BigInt.zero(),
     effectiveBalance,
     createClusterSnapshot(
-      BigInt.fromI32(2),
+      BigInt.fromI32(validatorCount),
       BigInt.zero(),
       BigInt.fromI32(5),
       true,
@@ -232,6 +232,16 @@ function assertTotals(ownerBalance: string, totalBalance: string, ethBalance: st
   assert.fieldEquals("Account", VALIDATOR_OWNER.toHexString(), "effectiveBalance", ownerBalance)
   assert.fieldEquals("DAOValues", NETWORK_ADDRESS.toHexString(), "totalEffectiveBalance", totalBalance)
   assert.fieldEquals("DAOValues", NETWORK_ADDRESS.toHexString(), "effectiveBalanceETH", ethBalance)
+}
+
+// Every count and balance total shows one 32 ETH validator in an ETH cluster.
+function assertOneValidatorCounted(): void {
+  assert.fieldEquals("DAOValues", NETWORK_ADDRESS.toHexString(), "totalValidators", "1")
+  assert.fieldEquals("Account", VALIDATOR_OWNER.toHexString(), "validatorCount", "1")
+  assert.fieldEquals("Operator", "1", "validatorCount", "1")
+  assert.fieldEquals("Operator", "2", "validatorCount", "1")
+  assert.fieldEquals("Cluster", `${VALIDATOR_OWNER.toHexString()}-1-2`, "effectiveBalance", "32")
+  assertTotals("32", "32", "32")
 }
 
 // Two validators in a cluster: an ETH cluster when the network is upgraded
@@ -766,7 +776,7 @@ describe("SSVNetwork mappings", () => {
     clearStore()
   })
 
-  test("validator counts track only active validators through liquidate, remove and reactivate", () => {
+  test("reactivating a liquidated ETH cluster counts only the validators it still has", () => {
     clearStore()
 
     setUpClusterWithTwoValidators(true)
@@ -784,6 +794,7 @@ describe("SSVNetwork mappings", () => {
       false,
     )
     assert.fieldEquals("DAOValues", NETWORK_ADDRESS.toHexString(), "totalValidators", "0")
+    assert.fieldEquals("DAOValues", NETWORK_ADDRESS.toHexString(), "validatorsRemoved", "1")
 
     reactivateCluster(
       8,
@@ -791,10 +802,45 @@ describe("SSVNetwork mappings", () => {
       1,
     )
 
-    assert.fieldEquals("DAOValues", NETWORK_ADDRESS.toHexString(), "totalValidators", "1")
-    assert.fieldEquals("Account", VALIDATOR_OWNER.toHexString(), "validatorCount", "1")
-    assert.fieldEquals("Operator", "1", "validatorCount", "1")
-    assert.fieldEquals("Operator", "2", "validatorCount", "1")
+    assertOneValidatorCounted()
+
+    clearStore()
+  })
+
+  test("migrating a liquidated SSV cluster counts only the validators it still has", () => {
+    clearStore()
+
+    setUpClusterWithTwoValidators(false)
+    liquidateCluster(
+      6,
+      "0xdddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd06",
+    )
+    assert.fieldEquals("DAOValues", NETWORK_ADDRESS.toHexString(), "totalValidators", "0")
+
+    removeValidator(
+      VALIDATOR_PUBLIC_KEY,
+      1,
+      7,
+      "0xdddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd07",
+      false,
+    )
+    assert.fieldEquals("DAOValues", NETWORK_ADDRESS.toHexString(), "totalValidators", "0")
+    assert.fieldEquals("DAOValues", NETWORK_ADDRESS.toHexString(), "validatorsRemoved", "1")
+
+    // The contract emits ClusterReactivated right after the migration
+    migrateCluster(
+      THIRTY_TWO_ETH,
+      8,
+      "0xdddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd08",
+      1,
+    )
+    reactivateCluster(
+      9,
+      "0xdddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd08",
+      1,
+    )
+
+    assertOneValidatorCounted()
 
     clearStore()
   })
