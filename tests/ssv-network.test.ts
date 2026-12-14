@@ -7,6 +7,7 @@ import {
   handleClusterMigratedToETH,
   handleClusterReactivated,
   handleClusterWithdrawn,
+  handleLiquidationThresholdPeriodUpdated,
   handleNetworkFeeUpdated,
   handleOperatorFeeDeclared,
   handleOperatorAdded,
@@ -14,10 +15,12 @@ import {
   handleOracleReplaced,
   handleOperatorWhitelistUpdated,
   handleOperatorWhitelistingContractUpdated,
+  handleQuorumUpdated,
   handleSSVNetworkUpgradeBlock,
   handleValidatorAdded,
   handleValidatorRemoved,
 } from "../src/ssv-network"
+import { compareSemver } from "../src/helpers"
 import {
   createClusterBalanceUpdatedEvent,
   createClusterSnapshot,
@@ -26,6 +29,7 @@ import {
   createClusterMigratedToETHEvent,
   createClusterReactivatedEvent,
   createClusterWithdrawnEvent,
+  createLiquidationThresholdPeriodUpdatedEvent,
   createNetworkFeeUpdatedEvent,
   createOperatorAddedEvent,
   createOperatorFeeDeclaredEvent,
@@ -33,6 +37,7 @@ import {
   createOracleReplacedEvent,
   createOperatorWhitelistUpdatedEvent,
   createOperatorWhitelistingContractUpdatedEvent,
+  createQuorumUpdatedEvent,
   createSSVNetworkUpgradeBlockEvent,
   createValidatorAddedEvent,
   createValidatorRemovedEvent,
@@ -71,6 +76,8 @@ const WITHDRAWN_CLUSTER_BALANCE = BigInt.fromI32(80)
 const DECLARED_OPERATOR_FEE = BigInt.fromI32(77)
 const OPERATOR_WITHDRAWAL_AMOUNT = BigInt.fromI32(13)
 const ORACLE_ID = BigInt.fromI32(7)
+const QUORUM_BPS = 7500
+const LIQUIDATION_THRESHOLD = BigInt.fromI32(100800)
 
 const OPERATOR_PUBLIC_KEY = Bytes.fromHexString("0x01020304") as Bytes
 const SECOND_OPERATOR_PUBLIC_KEY = Bytes.fromHexString("0x01020305") as Bytes
@@ -228,6 +235,24 @@ function reactivateCluster(logIndex: i32, txHash: string): void {
   handleClusterReactivated(event)
 }
 
+function upgradeNetwork(version: string, blockNumber: i32, logIndex: i32, txHash: string): void {
+  let event = createSSVNetworkUpgradeBlockEvent(version, BigInt.fromI32(blockNumber))
+  setEventMetadata(event, NETWORK_ADDRESS, blockNumber, blockNumber * 10, logIndex, txHash)
+  handleSSVNetworkUpgradeBlock(event)
+}
+
+function updateNetworkFee(oldFee: BigInt, newFee: BigInt, blockNumber: i32, txHash: string): void {
+  let event = createNetworkFeeUpdatedEvent(oldFee, newFee)
+  setEventMetadata(event, NETWORK_ADDRESS, blockNumber, blockNumber * 10, 0, txHash)
+  handleNetworkFeeUpdated(event)
+}
+
+function updateLiquidationThreshold(value: BigInt, blockNumber: i32, txHash: string): void {
+  let event = createLiquidationThresholdPeriodUpdatedEvent(value)
+  setEventMetadata(event, NETWORK_ADDRESS, blockNumber, blockNumber * 10, 0, txHash)
+  handleLiquidationThresholdPeriodUpdated(event)
+}
+
 function assertTotals(ownerBalance: string, totalBalance: string, ethBalance: string): void {
   assert.fieldEquals("Account", VALIDATOR_OWNER.toHexString(), "effectiveBalance", ownerBalance)
   assert.fieldEquals("DAOValues", NETWORK_ADDRESS.toHexString(), "totalEffectiveBalance", totalBalance)
@@ -251,16 +276,12 @@ function setUpClusterWithTwoValidators(upgraded: boolean): void {
   )
 
   if (upgraded) {
-    let upgradeEvent = createSSVNetworkUpgradeBlockEvent("v2.0.0", BigInt.fromI32(150))
-    setEventMetadata(
-      upgradeEvent,
-      NETWORK_ADDRESS,
+    upgradeNetwork(
+      "v2.0.0",
       150,
-      1_500,
       3,
       "0xdddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd03",
     )
-    handleSSVNetworkUpgradeBlock(upgradeEvent)
   }
 
   addValidator(
@@ -820,30 +841,18 @@ describe("SSVNetwork mappings", () => {
       "0xcccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
     )
 
-    let upgradeEvent = createSSVNetworkUpgradeBlockEvent(
+    upgradeNetwork(
       "v2.0.0",
-      BigInt.fromI32(150),
-    )
-    setEventMetadata(
-      upgradeEvent,
-      NETWORK_ADDRESS,
       150,
-      1_500,
       3,
       "0x3333333333333333333333333333333333333333333333333333333333333333",
     )
-    handleSSVNetworkUpgradeBlock(upgradeEvent)
-
-    let feeEvent = createNetworkFeeUpdatedEvent(NETWORK_FEE_OLD, NETWORK_FEE_NEW)
-    setEventMetadata(
-      feeEvent,
-      NETWORK_ADDRESS,
+    updateNetworkFee(
+      NETWORK_FEE_OLD,
+      NETWORK_FEE_NEW,
       160,
-      1_600,
-      4,
       "0x4444444444444444444444444444444444444444444444444444444444444444",
     )
-    handleNetworkFeeUpdated(feeEvent)
 
     assert.entityCount("SSVNetworkUpgradeBlock", 1)
     assert.entityCount("NetworkFeeUpdated", 1)
@@ -855,6 +864,147 @@ describe("SSVNetwork mappings", () => {
     assert.fieldEquals("DAOValues", NETWORK_ADDRESS.toHexString(), "networkFeeIndexBlockNumber", "160")
     assert.fieldEquals("DAOValues", NETWORK_ADDRESS.toHexString(), "networkFeeSSV", "0")
     assert.fieldEquals("DAOValues", NETWORK_ADDRESS.toHexString(), "networkFeeIndexBlockNumberSSV", "0")
+
+    clearStore()
+  })
+
+  test("a contract deployed at v2.0.0 indexes its fees in the ETH fields", () => {
+    clearStore()
+
+    // The v2.0.0 initializer emits QuorumUpdated and the upgrade event before
+    // any fee or operator event (as on Hoodi at block 4186808).
+    let quorumEvent = createQuorumUpdatedEvent(QUORUM_BPS)
+    setEventMetadata(
+      quorumEvent,
+      NETWORK_ADDRESS,
+      50,
+      500,
+      2,
+      "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee01",
+    )
+    handleQuorumUpdated(quorumEvent)
+    upgradeNetwork(
+      "v2.0.0",
+      50,
+      3,
+      "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee01",
+    )
+    updateNetworkFee(
+      BigInt.zero(),
+      NETWORK_FEE_NEW,
+      60,
+      "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee02",
+    )
+
+    addOperator(
+      OPERATOR_ONE_ID,
+      OPERATOR_PUBLIC_KEY,
+      1,
+      "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee03",
+    )
+    addOperator(
+      OPERATOR_TWO_ID,
+      SECOND_OPERATOR_PUBLIC_KEY,
+      2,
+      "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee04",
+    )
+    addValidator(
+      VALIDATOR_PUBLIC_KEY,
+      1,
+      3,
+      "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee05",
+    )
+
+    assert.fieldEquals("DAOValues", NETWORK_ADDRESS.toHexString(), "version", "v2.0.0")
+    assert.fieldEquals("DAOValues", NETWORK_ADDRESS.toHexString(), "quorum", QUORUM_BPS.toString())
+    assert.fieldEquals("DAOValues", NETWORK_ADDRESS.toHexString(), "networkFee", NETWORK_FEE_NEW.toString())
+    assert.fieldEquals("DAOValues", NETWORK_ADDRESS.toHexString(), "networkFeeSSV", "0")
+    assert.fieldEquals("Cluster", `${VALIDATOR_OWNER.toHexString()}-1-2`, "feeAsset", "ETH")
+    assertTotals("32", "32", "32")
+
+    clearStore()
+  })
+
+  test("handleSSVNetworkUpgradeBlock creates DAO values when it comes first", () => {
+    clearStore()
+
+    upgradeNetwork(
+      "v2.0.0",
+      150,
+      0,
+      "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee06",
+    )
+
+    assert.entityCount("DAOValues", 1)
+    assert.fieldEquals("DAOValues", NETWORK_ADDRESS.toHexString(), "updateType", "SSV_NETWORK_UPGRADE")
+    assert.fieldEquals("DAOValues", NETWORK_ADDRESS.toHexString(), "version", "v2.0.0")
+    assert.fieldEquals("DAOValues", NETWORK_ADDRESS.toHexString(), "networkFeeIndexBlockNumber", "150")
+
+    clearStore()
+  })
+
+  test("handleLiquidationThresholdPeriodUpdated labels the update with its fee regime", () => {
+    clearStore()
+
+    updateLiquidationThreshold(
+      LIQUIDATION_THRESHOLD,
+      140,
+      "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee07",
+    )
+    assert.fieldEquals("DAOValues", NETWORK_ADDRESS.toHexString(), "updateType", "LIQUIDATION_THRESHOLD_SSV")
+    assert.fieldEquals("DAOValues", NETWORK_ADDRESS.toHexString(), "liquidationThresholdSSV", LIQUIDATION_THRESHOLD.toString())
+
+    upgradeNetwork(
+      "v2.0.0",
+      150,
+      0,
+      "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee08",
+    )
+    updateLiquidationThreshold(
+      LIQUIDATION_THRESHOLD,
+      160,
+      "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee09",
+    )
+    assert.fieldEquals("DAOValues", NETWORK_ADDRESS.toHexString(), "updateType", "LIQUIDATION_THRESHOLD")
+    assert.fieldEquals("DAOValues", NETWORK_ADDRESS.toHexString(), "liquidationThreshold", LIQUIDATION_THRESHOLD.toString())
+
+    clearStore()
+  })
+
+  test("upgrades within v2 keep the ETH network fee index", () => {
+    clearStore()
+
+    upgradeNetwork(
+      "v2.0.0",
+      150,
+      0,
+      "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee10",
+    )
+    updateNetworkFee(
+      BigInt.zero(),
+      NETWORK_FEE_NEW,
+      160,
+      "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee11",
+    )
+    upgradeNetwork(
+      "v2.1.0",
+      170,
+      0,
+      "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee12",
+    )
+
+    assert.fieldEquals("DAOValues", NETWORK_ADDRESS.toHexString(), "version", "v2.1.0")
+    assert.fieldEquals("DAOValues", NETWORK_ADDRESS.toHexString(), "networkFeeIndexBlockNumber", "160")
+
+    updateNetworkFee(
+      NETWORK_FEE_NEW,
+      NETWORK_FEE_OLD,
+      180,
+      "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee13",
+    )
+
+    // 20 blocks (160 to 180) at a fee of 15
+    assert.fieldEquals("DAOValues", NETWORK_ADDRESS.toHexString(), "networkFeeIndex", "300")
 
     clearStore()
   })
@@ -970,19 +1120,12 @@ describe("SSVNetwork mappings", () => {
     assert.fieldEquals("Operator", "1", "declaredSSVFee", DECLARED_OPERATOR_FEE.toString())
     assert.fieldEquals("Operator", "1", "lastUpdateBlockNumber", "240")
 
-    let upgradeEvent = createSSVNetworkUpgradeBlockEvent(
+    upgradeNetwork(
       "v2.0.0",
-      BigInt.fromI32(250),
-    )
-    setEventMetadata(
-      upgradeEvent,
-      NETWORK_ADDRESS,
       250,
-      2_500,
       9,
       "0x1414141414141414141414141414141414141414141414141414141414141414",
     )
-    handleSSVNetworkUpgradeBlock(upgradeEvent)
 
     let withdrawnEvent = createOperatorWithdrawnEvent(
       OPERATOR_OWNER,
@@ -1046,5 +1189,15 @@ describe("SSVNetwork mappings", () => {
     assert.fieldEquals("Oracle", ORACLE_ID.toString(), "oracleAddress", SECOND_ORACLE_ADDRESS.toHexString())
 
     clearStore()
+  })
+})
+
+describe("DAO helpers", () => {
+  test("compareSemver compares major, minor and patch parts", () => {
+    assert.i32Equals(1, compareSemver("v2.1.0", "v2.0.0"))
+    assert.i32Equals(-1, compareSemver("v2.0.0", "v2.0.1"))
+    assert.i32Equals(-1, compareSemver("v1.2.0", "v2.0.0"))
+    assert.i32Equals(0, compareSemver("v2.0.0", "v2.0.0"))
+    assert.i32Equals(0, compareSemver("v2", "v2.0.0"))
   })
 })

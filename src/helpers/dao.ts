@@ -57,26 +57,25 @@ export function getInitialClusterFeeAsset(dao: DAOValues): string {
 }
 
 export function legacyDaoFeeEventTargetsPrimaryFields(dao: DAOValues): bool {
-  // After v2.0.0, the legacy event names still map to the primary fee fields.
+  // From v2.0.0, the legacy event names update the primary (ETH) fee fields.
   return usesEthFeeRegime(dao);
 }
 
-function compareSemver(version1: string, version2: string): number {
-  const components1 = version1.split(".");
-  const components2 = version2.split(".");
+// Compares "vMAJOR.MINOR.PATCH" versions; a missing or non-numeric part counts as 0.
+export function compareSemver(version1: string, version2: string): i32 {
+  const parts1 = version1.replace("v", "").split(".");
+  const parts2 = version2.replace("v", "").split(".");
 
-  const major1 = parseInt(components1[0].replace("v", ""));
-  const major2 = parseInt(components2[0].replace("v", ""));
-  const minor1 = parseInt(components1[0]);
-  const minor2 = parseInt(components2[0]);
-  const patch1 = parseInt(components1[0]);
-  const patch2 = parseInt(components2[0]);
-
-  if (major1 > major2) return 1;
-  if (major1 < major2) return -1;
-  if (minor1 > minor2) return 1;
-  if (minor1 < minor2) return -1;
-  if (patch1 > patch2) return 1;
-  if (patch1 < patch2) return -1;
+  for (let i = 0; i < 3; i++) {
+    const part1 = versionPart(parts1, i);
+    const part2 = versionPart(parts2, i);
+    if (part1 != part2) return part1 > part2 ? 1 : -1;
+  }
   return 0;
+}
+
+function versionPart(parts: string[], index: i32): i32 {
+  if (index >= parts.length) return 0;
+  const value = parseInt(parts[index]);
+  return isNaN(value) ? 0 : <i32>value;
 }
