@@ -40,7 +40,6 @@ import {
   usesEthFeeRegime,
 } from "../helpers";
 
-const SSV_STAKING_UPDATE_BLOCK_NUMBER = BigInt.fromI32(2442571);
 const DEFAULT_OPERATOR_ETH_FEE = BigInt.fromI32(1_778_800_000);
 
 export function handleOperatorAdded(event: OperatorAddedEvent): void {
@@ -93,7 +92,7 @@ export function handleOperatorAdded(event: OperatorAddedEvent): void {
     operator.removed = false;
     if (usesEthFeeRegime(dao)) {
       log.info(
-        `Operator added event block number ${event.block.number.toString()} is after SSV staking update block number ${SSV_STAKING_UPDATE_BLOCK_NUMBER.toString()}, updating ETH operator fee`,
+        `Operator added at block ${event.block.number.toString()} (contract ${dao.version}), updating ETH operator fee`,
         [],
       );
       operator.fee = event.params.fee;
@@ -102,7 +101,7 @@ export function handleOperatorAdded(event: OperatorAddedEvent): void {
       operator.feeIndexBlockNumberSSV = BigInt.zero();
     } else {
       log.info(
-        `Operator added event block number ${event.block.number.toString()} is after SSV staking update block number ${SSV_STAKING_UPDATE_BLOCK_NUMBER.toString()}, updating SSV network fee`,
+        `Operator added at block ${event.block.number.toString()} (contract ${dao.version}), updating SSV operator fee`,
         [],
       );
       // set the operator's fee to the default fee for ETH clusters, if the operator has declared a non-zero fee for SSV clusters
@@ -332,7 +331,7 @@ export function handleOperatorFeeExecuted(
     operator.owner = owner.id;
     if (usesEthFeeRegime(dao)) {
       log.info(
-        `Operator fee executed event block number ${event.block.number.toString()} is after SSV staking update block number ${SSV_STAKING_UPDATE_BLOCK_NUMBER.toString()}, updating ETH operator fee`,
+        `Operator fee executed at block ${event.block.number.toString()} (contract ${dao.version}), updating ETH operator fee`,
         [],
       );
       if (operator.feeIndexBlockNumber.notEqual(BigInt.zero())) {
@@ -347,7 +346,7 @@ export function handleOperatorFeeExecuted(
       operator.declaredFee = BigInt.zero();
     } else {
       log.info(
-        `Operator fee executed event block number ${event.block.number.toString()} is before SSV staking update block number ${SSV_STAKING_UPDATE_BLOCK_NUMBER.toString()}, updating SSV operator fee`,
+        `Operator fee executed at block ${event.block.number.toString()} (contract ${dao.version}), updating SSV operator fee`,
         [],
       );
       operator.feeIndexSSV = operator.feeIndexSSV.plus(
@@ -412,7 +411,7 @@ export function handleOperatorRemoved(event: OperatorRemovedEvent): void {
     operator.removed = true;
     if (usesEthFeeRegime(dao)) {
       log.info(
-        `Operator removed event block number ${event.block.number.toString()} is after SSV staking update block number ${SSV_STAKING_UPDATE_BLOCK_NUMBER.toString()}, updating ETH operator fee index and block number`,
+        `Operator removed at block ${event.block.number.toString()} (contract ${dao.version}), updating ETH operator fee index and block number`,
         [],
       );
       operator.feeIndex = operator.feeIndex.plus(

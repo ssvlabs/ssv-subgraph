@@ -35,8 +35,6 @@ import {
   usesEthFeeRegime,
 } from "../helpers";
 
-const SSV_STAKING_UPDATE_BLOCK_NUMBER = BigInt.fromI32(2442571);
-
 function loadOrCreateDAOValuesWithWarning(
   address: Address,
   blockNumber: BigInt,
@@ -80,7 +78,7 @@ export function handleDeclareOperatorFeePeriodUpdated(
     event.block.number,
     event.block.timestamp,
     event.transaction.hash,
-    "OPERATOR_MAX_FEE",
+    "DECLARE_OPERATOR_FEE_PERIOD",
   );
   dao.updateType = "DECLARE_OPERATOR_FEE_PERIOD";
   dao.declareOperatorFeePeriod = event.params.value;
@@ -148,17 +146,17 @@ export function handleLiquidationThresholdPeriodUpdated(
   );
   if (legacyDaoFeeEventTargetsPrimaryFields(dao)) {
     log.info(
-      `Liquidation Threshold Period for SSV fees updated to ${event.params.value} at block ${event.block.number}`,
-      [],
-    );
-    dao.updateType = "LIQUIDATION_THRESHOLD_SSV";
-    dao.liquidationThreshold = event.params.value;
-  } else {
-    log.error(
       `Liquidation Threshold Period for ETH fees updated to ${event.params.value} at block ${event.block.number}`,
       [],
     );
     dao.updateType = "LIQUIDATION_THRESHOLD";
+    dao.liquidationThreshold = event.params.value;
+  } else {
+    log.info(
+      `Liquidation Threshold Period for SSV fees updated to ${event.params.value} at block ${event.block.number}`,
+      [],
+    );
+    dao.updateType = "LIQUIDATION_THRESHOLD_SSV";
     dao.liquidationThresholdSSV = event.params.value;
   }
   stampUpdate(
@@ -226,14 +224,14 @@ export function handleMinimumLiquidationCollateralUpdated(
 
   if (legacyDaoFeeEventTargetsPrimaryFields(dao)) {
     log.info(
-      `Minimum Liquidation Collateral for SSV fees updated to ${event.params.value} at block ${event.block.number}`,
+      `Minimum Liquidation Collateral for ETH fees updated to ${event.params.value} at block ${event.block.number}`,
       [],
     );
     dao.updateType = "MIN_LIQUIDATION_COLLATERAL";
     dao.minimumLiquidationCollateral = event.params.value;
   } else {
-    log.error(
-      `Minimum Liquidation Collateral for ETH fees updated to ${event.params.value} at block ${event.block.number}`,
+    log.info(
+      `Minimum Liquidation Collateral for SSV fees updated to ${event.params.value} at block ${event.block.number}`,
       [],
     );
     dao.updateType = "MIN_LIQUIDATION_COLLATERAL_SSV";
@@ -308,7 +306,7 @@ export function handleNetworkFeeUpdated(event: NetworkFeeUpdatedEvent): void {
 
   if (usesEthFeeRegime(dao)) {
     log.info(
-      `Network fee updated event block number ${event.block.number.toString()} is after SSV staking update block number ${SSV_STAKING_UPDATE_BLOCK_NUMBER.toString()}, updating ETH network fee`,
+      `Network fee updated at block ${event.block.number.toString()} (contract ${dao.version}), updating ETH network fee`,
       [],
     );
 
@@ -321,7 +319,7 @@ export function handleNetworkFeeUpdated(event: NetworkFeeUpdatedEvent): void {
     dao.networkFee = event.params.newFee;
   } else {
     log.info(
-      `Network fee updated event block number ${event.block.number.toString()} is before SSV staking update block number ${SSV_STAKING_UPDATE_BLOCK_NUMBER.toString()}, updating SSV network fee`,
+      `Network fee updated at block ${event.block.number.toString()} (contract ${dao.version}), updating SSV network fee`,
       [],
     );
     dao.networkFeeIndexSSV = dao.networkFeeIndexSSV.plus(
@@ -431,7 +429,7 @@ export function handleOperatorMaximumFeeUpdated(
     event.block.number,
     event.block.timestamp,
     event.transaction.hash,
-    "DECLARE_OPERATOR_FEE_PERIOD",
+    "OPERATOR_MAX_FEE",
   );
   dao.updateType = "OPERATOR_MAX_FEE";
   dao.operatorMaximumFee = event.params.maxFee;
@@ -455,15 +453,14 @@ export function handleQuorumUpdated(event: QuorumUpdatedEvent): void {
   entity.transactionHash = event.transaction.hash;
 
   entity.save();
-  let dao = DAOValues.load(event.address);
-  if (!dao) {
-    log.error(
-      `New DAO Event, DAO values store with ID ${event.address.toHexString()} does not exist on the database and cannot be created. Update type: QUORUM_UPDATED`,
-      [],
-    );
-    return;
-  }
 
+  let dao = loadOrCreateDAOValuesWithWarning(
+    event.address,
+    event.block.number,
+    event.block.timestamp,
+    event.transaction.hash,
+    "QUORUM_UPDATED",
+  );
   dao.updateType = "QUORUM_UPDATED";
   dao.quorum = event.params.newQuorum;
   stampUpdate(
@@ -494,17 +491,19 @@ export function handleSSVNetworkUpgradeBlock(
 
   entity.save();
 
-  let dao = DAOValues.load(event.address);
-  if (!dao) {
-    log.error(
-      `New DAO Event, DAO values store with ID ${event.address.toHexString()} does not exist on the database and cannot be created. Update type: SSV_NETWORK_UPGRADE`,
-      [],
-    );
-    return;
-  }
+  let dao = loadOrCreateDAOValuesWithWarning(
+    event.address,
+    event.block.number,
+    event.block.timestamp,
+    event.transaction.hash,
+    "SSV_NETWORK_UPGRADE",
+  );
   dao.updateType = "SSV_NETWORK_UPGRADE";
+  let wasEthFeeRegime = usesEthFeeRegime(dao);
   dao.version = event.params.version;
-  if (usesEthFeeRegime(dao)) {
+  // The contract starts its ETH network fee index on entering the ETH fee
+  // regime and keeps it across later upgrades.
+  if (!wasEthFeeRegime && usesEthFeeRegime(dao)) {
     dao.networkFeeIndex = BigInt.zero();
     dao.networkFeeIndexBlockNumber = event.params.blockNumber;
   }

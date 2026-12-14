@@ -6,6 +6,7 @@ import {
   ClusterLiquidated,
   ClusterMigratedToETH,
   ClusterReactivated,
+  LiquidationThresholdPeriodUpdated,
   NetworkFeeUpdated,
   OperatorFeeDeclared,
   OperatorAdded,
@@ -13,6 +14,7 @@ import {
   OracleReplaced,
   OperatorWhitelistUpdated,
   OperatorWhitelistingContractUpdated,
+  QuorumUpdated,
   SSVNetworkUpgradeBlock,
   ValidatorAdded,
   ValidatorRemoved,
@@ -208,6 +210,19 @@ export function createClusterDepositedEvent(
   return event
 }
 
+export function createLiquidationThresholdPeriodUpdatedEvent(
+  value: BigInt,
+): LiquidationThresholdPeriodUpdated {
+  let event = changetype<LiquidationThresholdPeriodUpdated>(newMockEvent())
+
+  event.parameters = new Array()
+  event.parameters.push(
+    new ethereum.EventParam("value", ethereum.Value.fromUnsignedBigInt(value)),
+  )
+
+  return event
+}
+
 export function createNetworkFeeUpdatedEvent(
   oldFee: BigInt,
   newFee: BigInt,
@@ -373,6 +388,17 @@ export function createOperatorWhitelistingContractUpdatedEvent(
       "whitelistingContract",
       ethereum.Value.fromAddress(whitelistingContract),
     ),
+  )
+
+  return event
+}
+
+export function createQuorumUpdatedEvent(newQuorum: i32): QuorumUpdated {
+  let event = changetype<QuorumUpdated>(newMockEvent())
+
+  event.parameters = new Array()
+  event.parameters.push(
+    new ethereum.EventParam("newQuorum", ethereum.Value.fromI32(newQuorum)),
   )
 
   return event
