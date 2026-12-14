@@ -774,21 +774,22 @@ export function handleValidatorRemoved(event: ValidatorRemovedEvent): void {
   );
 
   dao.updateType = "VALIDATOR_REMOVED";
-  // A liquidated cluster's balance already left the totals in
+  // A liquidated cluster's balance and validators already left the totals in
   // handleClusterLiquidated, so only active clusters update them here.
-  if (event.params.cluster.active) {
+  let updatesTotals = event.params.cluster.active;
+  if (updatesTotals) {
     dao.totalEffectiveBalance = dao.totalEffectiveBalance.minus(
       removedEffectiveBalance,
     );
+    dao.totalValidators = dao.totalValidators.minus(BigInt.fromI32(1));
   }
   dao.validatorsRemoved = dao.validatorsRemoved.plus(BigInt.fromI32(1));
-  dao.totalValidators = dao.totalValidators.minus(BigInt.fromI32(1));
 
   let owner = loadRequiredClusterOwnerAccount(event.params.owner);
   if (!owner) {
     return;
   }
-  if (event.params.cluster.active) {
+  if (updatesTotals) {
     applyOwnerValidatorRemoved(owner, removedEffectiveBalance);
   }
   owner.save();
@@ -871,7 +872,7 @@ export function handleValidatorRemoved(event: ValidatorRemovedEvent): void {
       continue;
     }
 
-    if (!operator.removed && cluster.active) {
+    if (!operator.removed && updatesTotals) {
       operator.operatorId = event.params.operatorIds[i];
       operator.validatorCount = operator.validatorCount.minus(
         BigInt.fromI32(1),
@@ -890,7 +891,7 @@ export function handleValidatorRemoved(event: ValidatorRemovedEvent): void {
     `Dao Values update type: ${dao.updateType}, validator count: ${dao.totalValidators}`,
     [],
   );
-  if (event.params.cluster.active && clusterUsesEthFees(cluster)) {
+  if (updatesTotals && clusterUsesEthFees(cluster)) {
     dao.effectiveBalanceETH = dao.effectiveBalanceETH.minus(
       removedEffectiveBalance,
     );

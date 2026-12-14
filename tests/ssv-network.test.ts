@@ -212,12 +212,12 @@ function migrateCluster(effectiveBalance: BigInt, logIndex: i32, txHash: string)
   handleClusterMigratedToETH(event)
 }
 
-function reactivateCluster(logIndex: i32, txHash: string): void {
+function reactivateCluster(logIndex: i32, txHash: string, validatorCount: i32 = 2): void {
   let event = createClusterReactivatedEvent(
     VALIDATOR_OWNER,
     [OPERATOR_ONE_ID, OPERATOR_TWO_ID],
     createClusterSnapshot(
-      BigInt.fromI32(2),
+      BigInt.fromI32(validatorCount),
       BigInt.zero(),
       BigInt.fromI32(5),
       true,
@@ -741,6 +741,7 @@ describe("SSVNetwork mappings", () => {
       "0xdddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd07",
     )
     assertTotals("0", "0", "0")
+    assert.fieldEquals("DAOValues", NETWORK_ADDRESS.toHexString(), "totalValidators", "0")
 
     removeValidator(
       VALIDATOR_PUBLIC_KEY,
@@ -760,6 +761,40 @@ describe("SSVNetwork mappings", () => {
     let clusterId = `${VALIDATOR_OWNER.toHexString()}-1-2`
     assert.fieldEquals("Cluster", clusterId, "effectiveBalance", "0")
     assertTotals("0", "0", "0")
+    assert.fieldEquals("DAOValues", NETWORK_ADDRESS.toHexString(), "totalValidators", "0")
+
+    clearStore()
+  })
+
+  test("validator counts track only active validators through liquidate, remove and reactivate", () => {
+    clearStore()
+
+    setUpClusterWithTwoValidators(true)
+    liquidateCluster(
+      6,
+      "0xdddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd06",
+    )
+    assert.fieldEquals("DAOValues", NETWORK_ADDRESS.toHexString(), "totalValidators", "0")
+
+    removeValidator(
+      VALIDATOR_PUBLIC_KEY,
+      1,
+      7,
+      "0xdddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd07",
+      false,
+    )
+    assert.fieldEquals("DAOValues", NETWORK_ADDRESS.toHexString(), "totalValidators", "0")
+
+    reactivateCluster(
+      8,
+      "0xdddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd08",
+      1,
+    )
+
+    assert.fieldEquals("DAOValues", NETWORK_ADDRESS.toHexString(), "totalValidators", "1")
+    assert.fieldEquals("Account", VALIDATOR_OWNER.toHexString(), "validatorCount", "1")
+    assert.fieldEquals("Operator", "1", "validatorCount", "1")
+    assert.fieldEquals("Operator", "2", "validatorCount", "1")
 
     clearStore()
   })
